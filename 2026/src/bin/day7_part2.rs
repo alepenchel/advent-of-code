@@ -2,127 +2,136 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::io::BufRead;
+use year_2026::{gauss_jordan_f64, print_matrix_f64};
 
 // https://adventofcode.com/2026/day/7
+
+type Equation = (Option<String>, f64, Option<String>, f64, Option<String>, f64, f64, f64);
 
 fn main() {
     const TO_FIND: &str = "X";
 
-
     let file = fs::File::open("./2026/input_files/day7_real.txt").unwrap();
     let reader = io::BufReader::new(file);
 
-    let mut lines: Vec<String> = Vec::new();
-    let mut items_position_map: HashMap<String, (usize, usize)> = HashMap::new();
+    let mut variable_position_map: HashMap<String, usize> = HashMap::new();
+
+    let mut equations : Vec<Equation> = Vec::new();
 
     for result_line in reader.lines() {
-        lines.push(result_line.unwrap());
+        let line = result_line.unwrap();
+
+        let eq = at_equation(&line)
+            .or_else(|_| from_equation(&line))
+            .or_else(|_| between_equation(&line))
+            .unwrap();
+
+        define_variable_position(&eq.0, &mut variable_position_map);
+        define_variable_position(&eq.2, &mut variable_position_map);
+        define_variable_position(&eq.4, &mut variable_position_map);
+
+        equations.push(eq);
     }
 
-    items_position_map.insert(String::from("H"), (0usize, 0usize));
+    let mut equation_matrix: Vec<Vec<f64>> = build_equation_matrix(&equations, &variable_position_map);
+    // print_matrix_f64(&equation_matrix); // PRINT FOR TEST
+    // println!();
+    gauss_jordan_f64(&mut equation_matrix, variable_position_map.len());
+    // print_matrix_f64(&equation_matrix); // PRINT FOR TEST
 
-    while !lines.is_empty() && !items_position_map.contains_key(TO_FIND) {
-        println!("MISSING: {}", lines.len());
-
-        let prev_len = lines.len();
-
-        lines.retain(|line| {
-            !handle_at(line, &mut items_position_map)
-                && !handle_from(line, &mut items_position_map)
-                && !handle_between(line, &mut items_position_map)
-        });
-
-        if lines.len() == prev_len {
-            println!("Stuck with {} unresolved lines", lines.len());
+    let var_pos_size = variable_position_map.len() + 2;
+    let column_to_find = variable_position_map[TO_FIND];
+    for (ri, row) in equation_matrix.iter().enumerate() {
+        if equation_matrix[ri][column_to_find] == 1f64 {
+            println!("X is at {},{}",
+                     equation_matrix[ri][var_pos_size-2],
+                     equation_matrix[ri][var_pos_size-1]);
             break;
         }
     }
-
-    println!("SHOVEL is at {},{}", items_position_map[TO_FIND].0, items_position_map[TO_FIND].1);
 }
 
-fn handle_at(line: &String, items_position_map: &mut HashMap<String, (usize, usize)>) -> bool {
+fn build_equation_matrix(equations: &Vec<Equation>, variable_position_map: &HashMap<String, usize>) -> Vec<Vec<f64>> {
+    let mut equation_matrix: Vec<Vec<f64>> = Vec::new();
+
+    for eq in equations {
+        let eq_row_size = variable_position_map.len() + 2;
+
+        let mut eq_row = vec![0f64; eq_row_size];
+
+        eq_row[variable_position_map[eq.0.as_ref().unwrap()]] = eq.1;
+        if let Some(index) = eq.2.as_ref() {
+            eq_row[variable_position_map[index]] = eq.3;
+        }
+        if let Some(index) = eq.4.as_ref() {
+            eq_row[variable_position_map[index]] = eq.5;
+        }
+        eq_row[eq_row_size-2] = eq.6;
+        eq_row[eq_row_size-1] = eq.7;
+
+        equation_matrix.push(eq_row);
+    }
+
+    equation_matrix
+}
+
+fn define_variable_position(variable: &Option<String>, variable_position_map: &mut HashMap<String, usize>) {
+    if let Some(variable) = variable {
+        let next_position = variable_position_map.len();
+        variable_position_map.entry(variable.to_string()).or_insert(next_position);
+    }
+}
+
+fn at_equation(line: &str) -> Result<Equation, &str> {
     if line.contains(" is at ") {
         if let Some((item, coordinates)) = line.split_once(" is at ") {
             let mut parts = coordinates
                 .split(",")
-                .map(|v| v.trim().parse::<usize>().unwrap());
+                .map(|v| v.trim().parse::<f64>().unwrap());
 
-            items_position_map.insert(
-                item.to_string(),
-                (parts.next().unwrap(), parts.next().unwrap()),
-            );
-
-            return true;
+            return Ok((
+                Some(item.to_string()), 1f64,
+                None, 0f64,
+                None, 0f64,
+                parts.next().unwrap(),
+                parts.next().unwrap()
+            ));
         }
-        panic!("Problem handling AT");
     }
-    false
+    Err("Problem in AT equation")
 }
 
-fn handle_from(line: &String, items_position_map: &mut HashMap<String, (usize, usize)>) -> bool {
+fn from_equation(line: &str) -> Result<Equation, &str> {
     if line.contains(" from ") {
         if let Some((item_with_calculation, other_item)) = line.split_once(" from ") {
             if let Some((item, calculation)) = item_with_calculation.split_once(" is ") {
                 if let Some((row_calculation, column_calculation)) = calculation.split_once(",") {
-                    if items_position_map.contains_key(other_item) {
-                        let row_value= items_position_map[other_item].0 as i32 + difference(row_calculation);
-                        let column_value= items_position_map[other_item].1 as i32 + difference(column_calculation);
-                        items_position_map.insert(item.to_string(), (row_value as usize, column_value as usize));
-                        return true;
-                    } else if items_position_map.contains_key(item) {
-                        let row_value= items_position_map[item].0 as i32 - difference(row_calculation);
-                        let column_value= items_position_map[item].1 as i32 - difference(column_calculation);
-                        items_position_map.insert(other_item.to_string(), (row_value as usize, column_value as usize));
-                        return true;
-                    }
-                    return false;
+                    return Ok((
+                        Some(item.to_string()), 1f64,
+                        Some(other_item.to_string()), -1f64,
+                        None, 0f64,
+                        row_calculation.parse::<f64>().unwrap(),
+                        column_calculation.parse::<f64>().unwrap()
+                    ));
                 }
-
             }
         }
-        panic!("Problem handling FROM");
     }
-    false
+    Err("Problem in FROM equation")
 }
 
-fn difference(
-    calcul: &str,
-) -> i32 {
-    if calcul.chars().next().unwrap() == '+' {
-        0 + calcul[1..].parse::<i32>().unwrap()
-    } else {
-        0 - calcul[1..].parse::<i32>().unwrap()
-    }
-}
-
-fn handle_between(
-    line: &String,
-    items_position_map: &mut HashMap<String, (usize, usize)>,
-) -> bool {
+fn between_equation(line: &str) -> Result<Equation, &str> {
     if line.contains(" is between ") {
         if let Some((item, other_items)) = line.split_once(" is between ") {
             if let Some((other_item_1, other_item_2)) = other_items.split_once(" and ") {
-                if items_position_map.contains_key(other_item_1) && items_position_map.contains_key(other_item_2) {
-                    let row_value = (items_position_map[other_item_1].0 + items_position_map[other_item_2].0) / 2;
-                    let column_value = (items_position_map[other_item_1].1 + items_position_map[other_item_2].1) / 2;
-                    items_position_map.insert(item.to_string(), (row_value, column_value));
-                    return true;
-                } else if items_position_map.contains_key(other_item_1) && items_position_map.contains_key(item) {
-                    let row_value = 2 * items_position_map[item].0 - items_position_map[other_item_1].0;
-                    let column_value = 2 * items_position_map[item].1 - items_position_map[other_item_1].1;
-                    items_position_map.insert(other_item_2.to_string(), (row_value, column_value));
-                    return true;
-                } else if items_position_map.contains_key(item) && items_position_map.contains_key(other_item_2) {
-                    let row_value = 2 * items_position_map[item].0 - items_position_map[other_item_2].0;
-                    let column_value = 2 * items_position_map[item].1 - items_position_map[other_item_2].1;
-                    items_position_map.insert(other_item_1.to_string(), (row_value, column_value));
-                    return true;
-                }
-                return false;
+                return Ok((
+                    Some(item.to_string()), 2f64,
+                    Some(other_item_1.to_string()), -1f64,
+                    Some(other_item_2.to_string()), -1f64,
+                    0f64, 0f64
+                ));
             }
         }
-        panic!("Problem handling BETWEEN");
     }
-    false
+    Err("Problem in BETWEEN equation")
 }
