@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::io::BufRead;
-use year_2026::{gauss_jordan_f64, print_matrix_f64};
+use year_2026::gauss_jordan_f64;
 
 // https://adventofcode.com/2026/day/7
 
@@ -34,10 +34,10 @@ fn main() {
     }
 
     let mut equation_matrix: Vec<Vec<f64>> = build_equation_matrix(&equations, &variable_position_map);
-    // print_matrix_f64(&equation_matrix); // PRINT FOR TEST
+    // print_matrix(&equation_matrix); // PRINT FOR TEST
     // println!();
     gauss_jordan_f64(&mut equation_matrix, variable_position_map.len());
-    // print_matrix_f64(&equation_matrix); // PRINT FOR TEST
+    // print_matrix(&equation_matrix); // PRINT FOR TEST
 
     let var_pos_size = variable_position_map.len() + 2;
     let column_to_find = variable_position_map[TO_FIND];

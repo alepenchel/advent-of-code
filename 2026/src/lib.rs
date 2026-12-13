@@ -1,13 +1,12 @@
-
-pub fn print_matrix_f64(matrix: &Vec<Vec<f64>>) {
+pub fn print_matrix<T: ToString>(matrix: &Vec<Vec<T>>) {
     for row in matrix {
-        print!("| ");
         for column in row {
-            print!("{}\t| ", column);
+            print!("[{}] ", column.to_string());
         }
         print!(" END");
         println!();
     }
+    println!();
 }
 
 /// Gauss–Jordan elimination is a row-reduction method that turns a matrix into reduced row
