@@ -1,10 +1,11 @@
+use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::fs;
 use std::io;
 use std::io::BufRead;
-
 // https://adventofcode.com/2026/day/10
 
+#[derive(Eq, PartialEq)]
 struct Node {
     value: char,
     coord: Coord,
@@ -17,7 +18,32 @@ type Coord = (usize, usize);
 type Shelters = Vec<Coord>;
 type Regions = Vec<(Matrix, Shelters)>;
 
-type State<'a> = Vec<&'a Node>;
+#[derive(Eq, PartialEq)]
+struct State<'a> {
+    g: usize,
+    nodes: Vec<&'a Node>,
+}
+
+impl Ord for State<'_> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        let self_f = self.g
+            + self.nodes.iter().map(|v| v.target_distance).max().unwrap();
+
+        let other_f = other.g
+            + other.nodes.iter().map(|v| v.target_distance).max().unwrap();
+
+        if self_f > other_f {
+            return Ordering::Greater;
+        }
+        Ordering::Less
+    }
+}
+
+impl PartialOrd for State<'_> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
 
 fn main() {
     let mut regions: Regions = vec![(Matrix::new(), Shelters::new())]; //Create regions with first matrix region and empty shelter list
@@ -26,25 +52,41 @@ fn main() {
 
     // print(&regions);
 
-    let mut total = 1usize;
-    // for region in regions {
-    //     let mut matrix = region.0;
-    //     let mut subtotal = 0usize;
-    //     for shelter in region.1 {
-    //         subtotal += define_target_size(&mut matrix, shelter);
-    //     }
-    //     total *= subtotal;
-    // }
+    for region in regions.iter_mut() {
+        let (matrix, shelters) = region;
 
-    println!("Total: {}", total);
+        for &shelter in shelters.iter() {
+            define_target_size(matrix, shelter);
+        }
+
+        let nodes: Vec<&Node> = shelters
+            .iter()
+            .map(|&shelter| &matrix[shelter.0][shelter.1])
+            .collect();
+
+        find_path(matrix, State { g: 0, nodes });
+
+        // let a : Vec<(
+        //     Vec<Vec<(char, usize, usize, usize, bool)>>, Vec<(char, usize, usize, usize, bool)>
+        // )>;
+    }
+
+
+    // let mut total = 1usize;
+    // println!("Total: {}", total);
 }
 
 // A* algorithm
 fn find_path(matrix: &Matrix, start_state: State) {
-    let priority_queue: BinaryHeap<State> = BinaryHeap::new();
+    let mut priority_queue: BinaryHeap<State> = BinaryHeap::new();
     let shortest_path: HashMap<State, usize> = HashMap::new();
 
-    //TODO
+    priority_queue.push(start_state);
+
+    // while let Some(node) = priority_queue.pop() {
+    //     todo!()
+    // }
+    println!()
 }
 
 // BFS algorithm
@@ -87,8 +129,6 @@ fn read_file(regions: &mut Regions) {
     let file = fs::File::open("./2026/input_files/day10_real.txt").unwrap();
     let reader = io::BufReader::new(file);
 
-    let mut region_size = regions.len();
-
     let mut ri = 0usize;
 
     for result_line in reader.lines() {
@@ -96,7 +136,6 @@ fn read_file(regions: &mut Regions) {
 
         if line.is_empty() {
             regions.push((Matrix::new(), Shelters::new()));
-            region_size = regions.len();
             ri = 0usize;
             continue
         }
