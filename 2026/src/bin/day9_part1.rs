@@ -3,7 +3,7 @@ use std::io;
 use std::io::{BufRead, Write};
 use year_2026::print_matrix;
 
-// https://adventofcode.com/2026/day/8
+// https://adventofcode.com/2026/day/9
 
 type Matrix = Vec<Vec<char>>;
 
@@ -208,7 +208,7 @@ fn get_sides(matrix: &Matrix, ri: usize, ci: usize) -> (char, char, char, char) 
     (
         if ci > 0  { matrix[ri][ci-1] } else { '#' },
         if ri > 0  { matrix[ri-1][ci] } else { '#' },
-        if ci < matrix.len()-1 { matrix[ri][ci+1] } else { '#' },
-        if ri < matrix[0].len()-1  { matrix[ri+1][ci] } else { '#' },
+        if ci < matrix[0].len()-1 { matrix[ri][ci+1] } else { '#' },
+        if ri < matrix.len()-1  { matrix[ri+1][ci] } else { '#' },
     )
 }
