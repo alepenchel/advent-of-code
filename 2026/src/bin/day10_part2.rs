@@ -1,11 +1,12 @@
 use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap, VecDeque};
+use std::collections::{BinaryHeap, HashSet, VecDeque};
 use std::fs;
 use std::io;
 use std::io::BufRead;
+
 // https://adventofcode.com/2026/day/10
 
-#[derive(Eq, PartialEq)]
+#[derive(Eq, PartialEq, Hash)]
 struct Node {
     value: char,
     coord: Coord,
@@ -13,15 +14,28 @@ struct Node {
     visited: bool,
 }
 
+impl Node {
+    fn get_coord(&self) -> Coord {
+        self.coord
+    }
+}
+
 type Matrix = Vec<Vec<Node>>;
 type Coord = (usize, usize);
 type Shelters = Vec<Coord>;
-type Regions = Vec<(Matrix, Shelters)>;
+type Robots = Vec<Coord>;
+type Regions = Vec<(Matrix, Shelters, Robots)>;
 
-#[derive(Eq, PartialEq)]
+#[derive(Eq, PartialEq, Hash)]
 struct State<'a> {
     g: usize,
     nodes: Vec<&'a Node>,
+}
+
+impl<'a> State<'a> {
+    fn get_coord(&self) -> Vec<Coord> {
+        self.nodes.iter().copied().map(Node::get_coord).collect()
+    }
 }
 
 impl Ord for State<'_> {
@@ -32,10 +46,13 @@ impl Ord for State<'_> {
         let other_f = other.g
             + other.nodes.iter().map(|v| v.target_distance).max().unwrap();
 
+        // BinaryHeap in Rust is max-heap.
+        // So, calling .pop() or .peek() always returns the largest item based on the type's Ord implementation.
+        // Because that, use invert logic here to remove the one with the lowest cost in the path.
         if self_f > other_f {
-            return Ordering::Greater;
+            return Ordering::Less;
         }
-        Ordering::Less
+        Ordering::Greater
     }
 }
 
@@ -46,50 +63,114 @@ impl PartialOrd for State<'_> {
 }
 
 fn main() {
-    let mut regions: Regions = vec![(Matrix::new(), Shelters::new())]; //Create regions with first matrix region and empty shelter list
-
-    read_file(&mut regions);
+    let mut regions = read_file();
 
     // print(&regions);
 
+    let mut total = 1usize;
+
     for region in regions.iter_mut() {
-        let (matrix, shelters) = region;
+        let (matrix, shelters, robots) = region;
 
         for &shelter in shelters.iter() {
             define_target_size(matrix, shelter);
         }
 
-        let nodes: Vec<&Node> = shelters
+        let nodes: Vec<&Node> = robots
             .iter()
-            .map(|&shelter| &matrix[shelter.0][shelter.1])
+            .map(|&robot| &matrix[robot.0][robot.1])
             .collect();
 
-        find_path(matrix, State { g: 0, nodes });
+        let subtotal = find_path(matrix, State { g: 0, nodes });
 
-        // let a : Vec<(
-        //     Vec<Vec<(char, usize, usize, usize, bool)>>, Vec<(char, usize, usize, usize, bool)>
-        // )>;
+        println!("Subtotal: {}", subtotal);
+        total *= subtotal;
     }
 
-
-    // let mut total = 1usize;
-    // println!("Total: {}", total);
+    println!("Total: {}", total);
 }
 
-// A* algorithm
-fn find_path(matrix: &Matrix, start_state: State) {
+fn are_all_robots_in_shelter(nodes: &Vec<&Node>) -> bool {
+    nodes.iter().copied().all(|node| node.value == 'S')
+}
+
+// Use A* algorithm to find shortest way to move all robots together to their shelters
+// Each group movement is a new state. Each state has all individual robot position.
+// Use BinaryHeap (PriorityQueue) to loop getting always the lowest cost along the way.
+fn find_path(matrix: &Matrix, start_state: State) -> usize {
     let mut priority_queue: BinaryHeap<State> = BinaryHeap::new();
-    let shortest_path: HashMap<State, usize> = HashMap::new();
+    let mut state_visited: HashSet<Vec<Coord>> = HashSet::new();
 
     priority_queue.push(start_state);
 
-    // while let Some(node) = priority_queue.pop() {
-    //     todo!()
-    // }
-    println!()
+    while let Some(current_state) = priority_queue.pop() {
+        let g = current_state.g + 1;
+
+        let curret_state_coord = current_state.get_coord();
+
+        if are_all_robots_in_shelter(&current_state.nodes) {
+            return current_state.g;
+        } else if let Some(_) = state_visited.get(&curret_state_coord) {
+            continue;
+        } else {
+            state_visited.insert(curret_state_coord);
+        }
+
+        let mut left_nodes: Vec<&Node> = Vec::new();
+        let mut up_nodes: Vec<&Node> = Vec::new();
+        let mut right_nodes: Vec<&Node> = Vec::new();
+        let mut down_nodes: Vec<&Node> = Vec::new();
+
+        for node in current_state.nodes {
+            let (left, up, right, down) = get_sides(matrix, node.coord.0, node.coord.1);
+
+            if let Some(coord) = left {
+                let left_node = &matrix[coord.0][coord.1];
+                if left_node.value != '#' {
+                    left_nodes.push(left_node)
+                } else {
+                    left_nodes.push(&matrix[node.coord.0][node.coord.1])
+                }
+            }
+
+            if let Some(coord) = up {
+                let up_node = &matrix[coord.0][coord.1];
+                if up_node.value != '#' {
+                    up_nodes.push(&matrix[coord.0][coord.1])
+                } else {
+                    up_nodes.push(&matrix[node.coord.0][node.coord.1])
+                }
+            }
+
+            if let Some(coord) = right {
+                let right_node = &matrix[coord.0][coord.1];
+                if right_node.value != '#' {
+                    right_nodes.push(&matrix[coord.0][coord.1])
+                } else {
+                    right_nodes.push(&matrix[node.coord.0][node.coord.1])
+                }
+            }
+
+            if let Some(coord) = down {
+                let down_node = &matrix[coord.0][coord.1];
+                if down_node.value != '#' {
+                    down_nodes.push(&matrix[coord.0][coord.1])
+                } else {
+                    down_nodes.push(&matrix[node.coord.0][node.coord.1])
+                }
+            }
+        }
+
+        priority_queue.push(State { g, nodes: left_nodes });
+        priority_queue.push(State { g, nodes: up_nodes });
+        priority_queue.push(State { g, nodes: right_nodes });
+        priority_queue.push(State { g, nodes: down_nodes });
+    }
+    panic!();
 }
 
-// BFS algorithm
+// Use BFS algorithm to find robot individual best path.
+// Save H (distance of target/shelter) for each node when searching.
 fn define_target_size(matrix: &mut Matrix, start_node: Coord) {
     let mut queue: VecDeque<Coord> = VecDeque::new();
 
@@ -98,7 +179,7 @@ fn define_target_size(matrix: &mut Matrix, start_node: Coord) {
     queue.push_back(start_node);
 
     while let Some(node) = queue.pop_front() {
-        for &side in get_sides(matrix, node.0, node.1).iter().flatten() {
+        for &side in get_sides_as_array(matrix, node.0, node.1).iter().flatten() {
             if matrix[side.0][side.1].visited || matrix[side.0][side.1].value == '#' {
                 continue;
             }
@@ -116,27 +197,37 @@ fn define_target_size(matrix: &mut Matrix, start_node: Coord) {
     panic!();
 }
 
-fn get_sides(matrix: &Matrix, ri: usize, ci: usize) -> [Option<(usize, usize)>; 4] {
-    [
-        if ci > 0  { Some((ri, ci - 1)) } else { None },
-        if ri > 0  { Some((ri - 1, ci)) } else { None },
-        if ci < matrix[0].len() - 1 { Some((ri, ci + 1)) } else { None },
-        if ri < matrix.len() - 1  { Some((ri + 1, ci)) } else { None },
-    ]
+fn get_sides_as_array(matrix: &Matrix, ri: usize, ci: usize) -> [Option<(usize, usize)>; 4] {
+    let (left, up, right, down) = get_sides(matrix, ri, ci);
+    [left, up, right, down]
 }
 
-fn read_file(regions: &mut Regions) {
+fn get_sides(matrix: &Matrix, ri: usize, ci: usize)
+    -> (Option<(usize, usize)>, Option<(usize, usize)>, Option<(usize, usize)>, Option<(usize, usize)>)
+{
+    (
+        if ci > 0  { Some((ri, ci - 1)) } else { None },                        //LEFT
+        if ri > 0  { Some((ri - 1, ci)) } else { None },                        //UP
+        if ci < matrix[0].len() - 1 { Some((ri, ci + 1)) } else { None },       //RIGHT
+        if ri < matrix.len() - 1  { Some((ri + 1, ci)) } else { None },    //DOWN
+    )
+}
+
+fn read_file() -> Regions {
     let file = fs::File::open("./2026/input_files/day10_real.txt").unwrap();
     let reader = io::BufReader::new(file);
 
-    let mut ri = 0usize;
+    //Create regions with first matrix region with shelter and robot empty lists
+    let mut regions: Regions = vec![(Matrix::new(), Shelters::new(), Robots::new())];
+
+    let mut region_line_index = 0usize;
 
     for result_line in reader.lines() {
         let line = result_line.unwrap();
 
         if line.is_empty() {
-            regions.push((Matrix::new(), Shelters::new()));
-            ri = 0usize;
+            regions.push((Matrix::new(), Shelters::new(), Robots::new()));
+            region_line_index = 0usize;
             continue
         }
 
@@ -147,7 +238,7 @@ fn read_file(regions: &mut Regions) {
 
             region.0.last_mut().unwrap().push(Node {
                 value,
-                coord: (ri, ci),
+                coord: (region_line_index, ci),
                 target_distance: 0,
                 visited: false
             }); //Add new node to new matrix row
@@ -155,14 +246,19 @@ fn read_file(regions: &mut Regions) {
             let node= region.0.last().unwrap().last().unwrap();
 
             if node.value == 'S' {
-                region.1.push((node.coord.0, node.coord.1)); //Add new node to shelter
+                region.1.push((node.coord.0, node.coord.1)); //Add new node to shelters
+            } else if node.value == '@' {
+                region.2.push((node.coord.0, node.coord.1)); //Add new node to robots
             }
         }
 
-        ri += 1;
+        region_line_index += 1;
     }
+
+    regions
 }
 
+#[allow(dead_code)]
 fn print(regions: &Regions) {
     for region in regions {
         for row in &region.0 {
