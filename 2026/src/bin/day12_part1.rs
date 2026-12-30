@@ -3,6 +3,7 @@ use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::time::Instant;
+
 // https://adventofcode.com/2026/day/12
 
 type Node = (char, usize, usize); // (VALUE, ROW, COLUMN)
