@@ -21,8 +21,7 @@ struct State {
 }
 
 impl Ord for State {
-    // BinaryHeap in Rust is max-heap.
-    // Flip self and other so smaller costs have higher priority
+    /// Gives lower costs higher priority in the heap and breaks ties by graph key.
     fn cmp(&self, other: &Self) -> Ordering {
         other.cost.cmp(&self.cost)
             .then_with(|| self.key.cmp(&other.key))
@@ -30,11 +29,13 @@ impl Ord for State {
 }
 
 impl PartialOrd for State {
+    /// Returns the same ordering as `Ord::cmp`.
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
 
+/// Prints the minimum steps from left to right through room `T` at depth 9 and the elapsed time.
 fn main() {
     let start = Instant::now();
 
@@ -68,6 +69,7 @@ fn main() {
     println!("Execution time: {:?}", start.elapsed());
 }
 
+/// Combines subroom graphs at `level` and stores minimum doorway-to-doorway costs at `level + 1`.
 fn find_next_level(rooms: &Rooms, depth_room_map: &mut HashMap<String, Graph>, level: usize) {
     for room in rooms {
         let mut graph: Graph = Graph::new();
@@ -81,7 +83,7 @@ fn find_next_level(rooms: &Rooms, depth_room_map: &mut HashMap<String, Graph>, l
                     add_to_graph(&mut graph, graph_key, graph_conn);
                 }
 
-                for (graph_key, graph_conn_list) in mount_internal_graph_node(current_graph, ri, ci, &depth_room_map) {
+                for (graph_key, graph_conn_list) in mount_internal_graph_node(current_graph, ri, ci) {
                     for graph_conn in graph_conn_list {
                         add_to_graph(&mut graph, graph_key.clone(), graph_conn);
                     }
@@ -98,11 +100,11 @@ fn find_next_level(rooms: &Rooms, depth_room_map: &mut HashMap<String, Graph>, l
     }
 }
 
+/// Builds a graph of minimum costs between distinct, reachable exterior doorways.
 fn dijkstra(graph: &Graph, row_size: usize, column_size: usize) -> Graph {
     let mut new_graph = Graph::new();
 
-    for (start_key, start_connections)
-        in graph.iter().filter(|(k, _ )| is_external_door(k, row_size, column_size))
+    for start_key in graph.keys().filter(|k| is_external_door(k, row_size, column_size))
     {
         let mut priority_queue: BinaryHeap<State> = BinaryHeap::new();
         let mut state_visited: HashSet<GraphKey> = HashSet::new();
@@ -137,6 +139,7 @@ fn dijkstra(graph: &Graph, row_size: usize, column_size: usize) -> Graph {
     new_graph
 }
 
+/// Checks whether the door's outermost coordinates lie on the edge it faces.
 fn is_external_door(
     key: &GraphKey,
     row_size: usize,
@@ -153,10 +156,10 @@ fn is_external_door(
     }
 }
 
+/// Copies a subroom's graph and prefixes every doorway's coordinates with the subroom's position.
 fn mount_internal_graph_node(
     current_graph: &Graph,
     ri: usize, ci: usize,
-    depth_room_map: &HashMap<String, Graph>,
 ) -> Graph {
     let mut graph: Graph = Graph::new();
     for (key, conn) in current_graph {
@@ -172,6 +175,7 @@ fn mount_internal_graph_node(
     graph
 }
 
+/// Links aligned doorways to the right and lower neighbors with one-step edges in both directions.
 fn mount_external_graph_node(
     current_graph: &Graph,
     matrix: &Matrix,
@@ -184,8 +188,7 @@ fn mount_external_graph_node(
     // println!("Room: {}", item_level_key);
     // println!("Path: {:?}", current_graph);
 
-    let (left_graph, up_graph, right_graph, down_graph)
-        = get_level_sides(matrix, ri, ci, level, &depth_room_map);
+    let (_, _, right_graph, down_graph) = get_level_sides(matrix, ri, ci, level, &depth_room_map);
 
     if let Some(graph) = right_graph && !graph.is_empty() {                                    // There is RIGHT room ?
         for c_graph in current_graph.keys().filter(|k| k.1 == 'R') {            // Get all RIGHT door from CURRENT room.
@@ -223,6 +226,7 @@ fn mount_external_graph_node(
     graph_nodes
 }
 
+/// Prefixes two doorways with their subroom coordinates and returns a one-step edge in each direction.
 fn mount_node(
     current_graph: &GraphKey, cri: usize, cci: usize, c_direction: char,
     side_graph: &GraphKey, sri: usize, sci: usize, s_direction: char,
@@ -244,6 +248,8 @@ fn mount_node(
     [new_curr_graph, new_side_graph]
 }
 
+/// Looks up neighboring room graphs at `level` in left, up, right, and down order.
+/// A position outside the matrix yields `None`.
 fn get_level_sides<'a>(
     matrix: &Matrix,
     ri: usize, ci: usize,
@@ -270,8 +276,8 @@ fn get_level_sides<'a>(
     )
 }
 
-// Uses BFS to find paths from each open edge door to reachable edge exits.
-// Each returned path contains the start node, destination node, and path length.
+/// Uses breadth-first search to build a graph of shortest distances from each open
+/// doorway to the other reachable boundary cells.
 fn find_path(matrix: &Matrix) -> Graph {
     let mut graph = Graph::new();
 
@@ -312,12 +318,15 @@ fn find_path(matrix: &Matrix) -> Graph {
     graph
 }
 
+/// Adds an outgoing connection, creating the source entry if needed.
 fn add_to_graph(graph: &mut Graph, graph_key: GraphKey, graph_conn: GraphConnection) {
     graph.entry(graph_key)
         .and_modify(|v| v.push(graph_conn.clone()))
         .or_insert(vec![graph_conn]);
 }
 
+/// Returns the doorway direction, checking the top, bottom, left, and right edges in that order.
+/// Panics if the node lies on no boundary.
 fn define_door_side(node: Node, last_row: usize, last_column: usize) -> char {
     if node.1 == 0 {
         return 'U';
@@ -331,8 +340,8 @@ fn define_door_side(node: Node, last_row: usize, last_column: usize) -> char {
     panic!();
 }
 
-// Finds all open doorway nodes on the outer edges of the matrix.
-// Each start node is returned with an initial path size of 1.
+/// Collects `.` cells from all four edges, pairing each with a path length of 1.
+/// Cells on multiple edges appear more than once.
 fn find_all_start_node(matrix: &Matrix) -> Vec<NodeBFS> {
     let mut start_node_list: Vec<(Node, usize)> = Vec::new();
 
@@ -363,8 +372,8 @@ fn find_all_start_node(matrix: &Matrix) -> Vec<NodeBFS> {
     start_node_list
 }
 
-// Returns the neighboring nodes around the given node in this order:
-// left, up, right, and down. Missing neighbors outside the matrix are `None`.
+/// Returns adjacent cells in left, up, right, and down order.
+/// A position outside the matrix yields `None`.
 fn get_sides(matrix: &Matrix, node: Node) -> [Option<Node>; 4] {
     [
         if node.2 > 0  { Some((matrix[node.1][node.2-1], node.1, node.2-1)) } else { None },
@@ -374,8 +383,8 @@ fn get_sides(matrix: &Matrix, node: Node) -> [Option<Node>; 4] {
     ]
 }
 
-// Reads the input file and parses each room definition.
-// Each room contains its name, recursive-mode matrix, and mundane-mode matrix.
+/// Parses room definitions into a map keyed by room name.
+/// Each entry stores the name, recursive-mode matrix, and mundane-mode matrix.
 fn read_lines(file: File) -> Rooms {
     let mut rooms = Rooms::new();
 
